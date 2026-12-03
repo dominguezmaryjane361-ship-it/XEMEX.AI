@@ -626,6 +626,25 @@ def generate_code(task):
 # 11. CHAT
 # =========================================================
 
+def extract_explicit_name(message):
+    """Capture a name only when the user explicitly states it."""
+    import re
+
+    patterns = (
+        r"\\bmy name is\\s+([A-Za-z][A-Za-z .'-]{0,60})",
+        r"\\bplease call me\\s+([A-Za-z][A-Za-z .'-]{0,60})",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, message or "", flags=re.IGNORECASE)
+        if match:
+            name = match.group(1).strip(" .,!?:;")
+            # Avoid storing long sentences as names.
+            name = re.split(r"\\b(?:and|but|because|i am|i'm)\\b", name, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+            if 1 <= len(name.split()) <= 4 and len(name) <= 60:
+                return name
+    return None
+
+
 def chat_with_xemex(message, history):
     message = (message or "").strip()
     if not message:
@@ -640,6 +659,18 @@ def chat_with_xemex(message, history):
         content = item.get("content")
         if role in ("user", "assistant") and isinstance(content, str):
             safe_history.append({"role": role, "content": content})
+
+    # Save only names the user explicitly provides.
+    stated_name = extract_explicit_name(message)
+    if stated_name:
+        with memory_lock:
+            memory["core_facts"] = [
+                fact for fact in memory.get("core_facts", [])
+                if not (isinstance(fact, str) and fact.lower().startswith("user name:"))
+            ]
+            memory["core_facts"].append(f"User name: {stated_name}")
+            memory["core_facts"] = memory["core_facts"][-100:]
+            save_memory(memory)
 
     emotion = detect_emotion(message)
     update_emotional_state(emotion)
@@ -799,6 +830,13 @@ with gr.Blocks(title="XEMEX.AI") as app:
 if __name__ == "__main__":
 
     start_heartbeat_once()
+
+    if supabase:
+        print(
+            "XEMEX WARNING: the current ai_brain/id=1 storage is shared. "
+            "Do not expose this deployment to multiple users until "
+            "per-user authentication and isolated memory are configured."
+        )
 
     port = int(os.environ.get("PORT", 10000))
 
