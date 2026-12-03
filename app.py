@@ -631,15 +631,15 @@ def extract_explicit_name(message):
     import re
 
     patterns = (
-        r"\bmy name is\\s+([A-Za-z][A-Za-z .'-]{0,60})",
-        r"\bplease call me\\s+([A-Za-z][A-Za-z .'-]{0,60})",
+        r"\bmy name is\s+([A-Za-z][A-Za-z .'-]{0,60})",
+        r"\bplease call me\s+([A-Za-z][A-Za-z .'-]{0,60})",
     )
     for pattern in patterns:
         match = re.search(pattern, message or "", flags=re.IGNORECASE)
         if match:
             name = match.group(1).strip(" .,!?:;")
             # Avoid storing long sentences as names.
-            name = re.split(r"\b(?:and|but|because|i am|i'm)\\b", name, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+            name = re.split(r"\b(?:and|but|because|i am|i'm)\b", name, maxsplit=1, flags=re.IGNORECASE)[0].strip()
             if 1 <= len(name.split()) <= 4 and len(name) <= 60:
                 return name
     return None
