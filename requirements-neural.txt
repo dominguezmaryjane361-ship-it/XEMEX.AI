@@ -1,0 +1,5 @@
+# Optional dependency for the XEMEX educational neural-network module.
+# Install separately only in an environment that needs to train or run
+# xemex_neural_network.py. It is intentionally excluded from Render's
+# main web requirements to avoid a large PyTorch web-build dependency.
+torch
