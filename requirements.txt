@@ -4,4 +4,4 @@ supabase
 duckduckgo-search
 numpy
 scikit-learn
-torch\n
+torch
