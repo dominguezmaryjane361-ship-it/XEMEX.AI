@@ -792,34 +792,117 @@ def start_heartbeat_once():
 
 # =========================================================
 
+# Supabase email/password authentication. Uses the public anon key only.
+SUPABASE_AUTH_KEY = os.environ.get("SUPABASE_ANON_KEY", SUPABASE_KEY).strip()
+
+
+def supabase_auth_request(endpoint, email, password):
+    if not SUPABASE_URL or not SUPABASE_AUTH_KEY:
+        return None, "Account sign-in is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY to the Render environment."
+    try:
+        response = requests.post(
+            f"{SUPABASE_URL.rstrip('/')}/auth/v1/{endpoint}",
+            headers={
+                "apikey": SUPABASE_AUTH_KEY,
+                "Content-Type": "application/json",
+            },
+            json={"email": email.strip(), "password": password},
+            timeout=25,
+        )
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        if not response.ok:
+            message = body.get("msg") or body.get("message") or body.get("error_description") or body.get("error")
+            if response.status_code == 400 and "already" in str(message).lower():
+                message = "An account with that email may already exist. Try logging in."
+            return None, str(message or f"Authentication failed (HTTP {response.status_code}).")
+        access_token = body.get("access_token")
+        user = body.get("user") or {}
+        if access_token:
+            return {"access_token": access_token, "refresh_token": body.get("refresh_token"), "user_id": user.get("id"), "email": user.get("email", email.strip())}, "Signed in."
+        return None, "Account created. Check your email for the confirmation link, then return here and log in."
+    except requests.RequestException as error:
+        print("Supabase authentication connection error:", error)
+        return None, "Could not reach the account service. Please try again."
+
+
+def create_account(email, password):
+    email = (email or "").strip()
+    if not email or "@" not in email:
+        return "Enter a valid email address.", None, gr.update(visible=True), gr.update(visible=False)
+    if not password or len(password) < 6:
+        return "Password must be at least 6 characters.", None, gr.update(visible=True), gr.update(visible=False)
+    session, status = supabase_auth_request("signup", email, password)
+    return status, session, gr.update(visible=not bool(session)), gr.update(visible=bool(session))
+
+
+def sign_in(email, password):
+    email = (email or "").strip()
+    if not email or "@" not in email or not password:
+        return "Enter your email and password.", None, gr.update(visible=True), gr.update(visible=False)
+    session, status = supabase_auth_request("token?grant_type=password", email, password)
+    return status, session, gr.update(visible=not bool(session)), gr.update(visible=bool(session))
+
+
+def sign_out():
+    return None, gr.update(visible=True), gr.update(visible=False), "You are signed out."
+
+
 # =========================================================
 # 13. GRADIO INTERFACE
 # =========================================================
 
 with gr.Blocks(title="XEMEX.AI") as app:
+    session_state = gr.State(None)
+
     gr.Markdown("# XEMEX.AI")
-    gr.Markdown("Persistent Identity AI")
+    gr.Markdown("Your AI learning companion")
 
-    chatbot = gr.Chatbot(
-    label="Conversation"
-)
-    
-    message = gr.Textbox(
-        placeholder="Talk to XEMEX...",
-        label="Your message"
+    with gr.Column(visible=True) as auth_panel:
+        gr.Markdown("## Welcome")
+        gr.Markdown("Sign up or log in with your email and password.")
+        email_input = gr.Textbox(label="Email", placeholder="you@example.com")
+        password_input = gr.Textbox(label="Password", type="password", placeholder="At least 6 characters")
+        with gr.Row():
+            signup_button = gr.Button("Sign up", variant="primary")
+            login_button = gr.Button("Log in")
+        auth_status = gr.Markdown()
+
+    with gr.Column(visible=False) as chat_panel:
+        with gr.Row():
+            account_label = gr.Markdown()
+            logout_button = gr.Button("Log out")
+        chatbot = gr.Chatbot(label="Conversation", type="messages")
+        message = gr.Textbox(placeholder="Talk to XEMEX...", label="Your message")
+        clear = gr.Button("Clear conversation")
+
+        message.submit(
+            chat_with_xemex,
+            inputs=[message, chatbot],
+            outputs=[chatbot, message]
+        )
+        clear.click(lambda: ([], ""), outputs=[chatbot, message])
+
+    signup_button.click(
+        create_account,
+        inputs=[email_input, password_input],
+        outputs=[auth_status, session_state, auth_panel, chat_panel]
     )
-
-    clear = gr.Button("Clear conversation")
-
-    message.submit(
-        chat_with_xemex,
-        inputs=[message, chatbot],
-        outputs=[chatbot, message]
+    login_button.click(
+        sign_in,
+        inputs=[email_input, password_input],
+        outputs=[auth_status, session_state, auth_panel, chat_panel]
     )
-
-    clear.click(
-        lambda: ([], ""),
-        outputs=[chatbot, message]
+    logout_button.click(
+        sign_out,
+        outputs=[session_state, auth_panel, chat_panel, auth_status]
+    )
+    session_state.change(
+        lambda session: f"Signed in as **{session.get('email', '')}**" if session else "",
+        inputs=[session_state],
+        outputs=[account_label]
     )
 
 
