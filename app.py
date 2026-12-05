@@ -685,6 +685,22 @@ def sign_in_account(email, password):
     return _authenticate_account(email, password, False)
 
 
+def create_personal_account(email, password, age):
+    # One email/password account flow; no parent-versus-student account choice.
+    # Under-13 accounts remain blocked until verified parental consent is implemented.
+    return create_account(email, password, "self", age, "")
+
+
+def switch_auth_mode(mode):
+    signing_up = mode == "signup"
+    return (
+        gr.update(visible=not signing_up),
+        gr.update(visible=signing_up),
+        gr.update(visible=signing_up),
+        gr.update(visible=not signing_up),
+    )
+
+
 def send_password_reset(email):
     return account_store.request_password_reset(email)
 
@@ -1769,52 +1785,34 @@ with gr.Blocks(title="XEMEX.AI", theme=gr.themes.Soft(primary_hue="blue", second
 
     with gr.Column(visible=True) as login_panel:
         gr.Markdown("## Welcome to XEMEX.AI")
-        gr.Markdown("### Who is signing in?")
-        login_role = gr.Radio(
-            choices=[("Parent", "parent"), ("Student", "student")],
-            value=None,
-            label="Choose your account type",
+        gr.Markdown("Create an account or log in with your email and password.")
+        auth_mode = gr.Radio(
+            choices=[("Log in", "login"), ("Sign up", "signup")],
+            value="login",
+            label="",
         )
-
-        with gr.Column(visible=False) as parent_login_fields:
-            gr.Markdown("### Account sign-in")
-            email_input = gr.Textbox(label="Email", placeholder="you@example.com")
-            password_input = gr.Textbox(label="Password", type="password")
-            with gr.Row():
-                sign_in_button = gr.Button("Sign in", variant="primary")
-                parent_password_reset_button = gr.Button("Forgot password?")
-            parent_password_reset_status = gr.Markdown("")
-            gr.Markdown("### Create a XEMEX account")
-            registration_setup_for = gr.Radio(
-                choices=[("For myself", "self"), ("For my child", "child")],
-                value=None,
-                label="Who are you setting up XEMEX for?",
+        email_input = gr.Textbox(label="Email", placeholder="you@example.com")
+        password_input = gr.Textbox(label="Password", type="password")
+        with gr.Column(visible=False) as signup_details:
+            registration_age = gr.Number(
+                label="Your age (years)",
+                precision=0,
+                minimum=13,
+                maximum=120,
             )
-            registration_age = gr.Number(label="How old is the learner? (years)", precision=0, minimum=0, maximum=120)
-            registration_learner_name = gr.Textbox(label="Child's name or nickname (leave blank for yourself)")
-            gr.Markdown("For adult learners (18+), the adult must create their own account for now. Parent-assisted setup will require a separate adult approval step.")
-            gr.Markdown("XEMEX currently blocks account creation for children under 13 until a verified parental-consent process and child-privacy safeguards are implemented and tested.")
-            create_account_button = gr.Button("Create account", variant="primary")
-            auth_status = gr.Markdown("Use your email and password to sign in, or complete the setup questions to create an account.")
-            parent_back_button = gr.Button("Back")
-
-        with gr.Column(visible=False) as student_login_fields:
-            gr.Markdown("### Student sign-in")
-            gr.Markdown("Use the username or email address your parent created for you.")
-            independent_student_identifier = gr.Textbox(label="Student username or email")
-            independent_student_password = gr.Textbox(label="Student password", type="password")
-            independent_student_login_button = gr.Button("Sign in with parent-created student login", variant="primary")
-            independent_student_status = gr.Markdown("Your learning history is private to your student account.")
-            gr.Markdown("### Create or sign in to your own student account (ages 13+)")
-            student_self_email = gr.Textbox(label="Your email address")
-            student_self_password = gr.Textbox(label="Your password", type="password")
-            student_self_age = gr.Number(label="Your age in years", precision=0, minimum=13, maximum=120)
-            student_self_create_button = gr.Button("Create my student account")
-            student_self_signin_button = gr.Button("Sign in to my student account")
-            student_self_status = gr.Markdown("")
-            student_password_reset_button = gr.Button("Forgot student password?")
-            student_password_reset_status = gr.Markdown("")
-            student_back_button = gr.Button("Back")
+            gr.Markdown(
+                "XEMEX does not ask whether you are a parent or student. "
+                "For children under 13, a verified parental-consent process "
+                "is required before an account can be created; that process "
+                "is not yet available."
+            )
+        with gr.Row():
+            sign_in_button = gr.Button("Log in", variant="primary", visible=True)
+            create_account_button = gr.Button("Create account", variant="primary", visible=False)
+        with gr.Row():
+            password_reset_button = gr.Button("Forgot password?")
+        password_reset_status = gr.Markdown("")
+        auth_status = gr.Markdown("")
 
     with gr.Column(visible=False) as independent_student_panel:
         gr.Markdown("# XEMEX Student Learning")
@@ -1956,18 +1954,10 @@ with gr.Blocks(title="XEMEX.AI", theme=gr.themes.Soft(primary_hue="blue", second
         auth_status, account_status, login_panel, chat_panel,
         learner_age_group, learner_subject, learner_goal, learner_profile
     ]
-    login_role.change(
-        update_login_role,
-        inputs=[login_role],
-        outputs=[parent_login_fields, student_login_fields],
-    )
-    parent_back_button.click(
-        reset_login_role,
-        outputs=[login_role, parent_login_fields, student_login_fields],
-    )
-    student_back_button.click(
-        reset_login_role,
-        outputs=[login_role, parent_login_fields, student_login_fields],
+    auth_mode.change(
+        switch_auth_mode,
+        inputs=[auth_mode],
+        outputs=[sign_in_button, create_account_button, signup_details, password_reset_button],
     )
     sign_in_button.click(
         sign_in_account,
@@ -1978,46 +1968,14 @@ with gr.Blocks(title="XEMEX.AI", theme=gr.themes.Soft(primary_hue="blue", second
         inputs=[session_state, account_memory_state],
         outputs=[student_access_state, student_lock_column, student_workspace_column, student_profile, learner_age_group],
     )
-    parent_password_reset_button.click(
+    password_reset_button.click(
         send_password_reset,
         inputs=[email_input],
-        outputs=[parent_password_reset_status],
-    )
-    independent_student_login_button.click(
-        sign_in_independent_student,
-        inputs=[independent_student_identifier, independent_student_password],
-        outputs=[
-            independent_student_state, independent_student_memory_state,
-            independent_student_chatbot, independent_student_status,
-            login_panel, independent_student_panel,
-        ],
-    )
-    student_self_create_button.click(
-        create_student_self_account,
-        inputs=[student_self_email, student_self_password, student_self_age],
-        outputs=auth_outputs + [student_self_status],
-    ).then(
-        restore_self_learner,
-        inputs=[session_state, account_memory_state],
-        outputs=[student_access_state, student_lock_column, student_workspace_column, student_profile, learner_age_group],
-    )
-    student_self_signin_button.click(
-        sign_in_self_student_account,
-        inputs=[student_self_email, student_self_password],
-        outputs=auth_outputs + [student_self_status],
-    ).then(
-        restore_self_learner,
-        inputs=[session_state, account_memory_state],
-        outputs=[student_access_state, student_lock_column, student_workspace_column, student_profile, learner_age_group],
-    )
-    student_password_reset_button.click(
-        send_password_reset,
-        inputs=[student_self_email],
-        outputs=[student_password_reset_status],
+        outputs=[password_reset_status],
     )
     create_account_button.click(
-        create_account,
-        inputs=[email_input, password_input, registration_setup_for, registration_age, registration_learner_name],
+        create_personal_account,
+        inputs=[email_input, password_input, registration_age],
         outputs=auth_outputs,
     ).then(
         restore_self_learner,
